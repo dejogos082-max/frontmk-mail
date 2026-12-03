@@ -25,4 +25,4 @@ APP_ORIGIN = "https://mail.frontmk.online"
 SESSION_COOKIE = "fm_session"
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["*/5 * * * *"]
