@@ -39,7 +39,7 @@ interface VerificationCodeProps {
 export default function VerificationCode({ subject, text, html }: VerificationCodeProps) {
   const [copied, setCopied] = useState(false);
   const value = useMemo(() => findCode(subject, text, html), [subject, text, html]);
-  const code = value;
+  const code: string = value ?? '';
   if (!code) return null;
 
   async function copy() {
