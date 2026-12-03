@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1c2430;background:#f5f7fa;font-synthesis:none;text-rendering:optimizeLegibility;-webkit-font-smoothing:antialiased}
+*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh}
+.app-shell{min-height:100vh;display:grid;place-items:center;padding:clamp(20px,5vw,64px);background:radial-gradient(ellipse at 12% 8%,rgba(91,132,255,.1),transparent 36%),#f5f7fa}
+.welcome-panel{width:min(100%,540px);padding:clamp(28px,6vw,56px);border:1px solid #e6eaf0;border-radius:28px;background:rgba(255,255,255,.92);box-shadow:0 24px 80px rgba(29,45,75,.08)}
+.brand-mark{display:grid;place-items:center;width:48px;height:48px;border-radius:16px;color:white;font-weight:800;letter-spacing:-.06em;background:linear-gradient(135deg,#4263eb,#6f8cff)}
+.eyebrow{margin:28px 0 10px;color:#64748b;font-size:11px;font-weight:800;letter-spacing:.16em}h1{margin:0;font-size:clamp(30px,6vw,42px);line-height:1.08;letter-spacing:-.045em}.welcome-copy{max-width:42ch;color:#657184;line-height:1.7;margin:18px 0 28px}
+.status-pill{display:inline-flex;align-items:center;gap:9px;padding:9px 13px;border-radius:999px;background:#eef2ff;color:#4259c8;font-size:12px;font-weight:700}.status-pill span{width:7px;height:7px;border-radius:50%;background:#5975ee}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
