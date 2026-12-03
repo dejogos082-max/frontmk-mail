@@ -43,6 +43,7 @@ const folders: { id: Folder; label: string; icon: ReactNode }[] = [
 ];
 
 const messageReadCache = new Map<string, SelectedMessageState>();
+const messagePrefetchPending = new Set<string>();
 const ACCOUNT_STORAGE_KEY = 'frontmk-mail-saved-accounts-v1';
 
 function loadSavedAccounts(): SavedMailAccount[] {
@@ -169,11 +170,13 @@ function MailApp() {
   async function prefetch(m: MailMessage) {
     if (!user) return;
     const key = user.id + ':' + m.id;
-    if (messageReadCache.has(key)) return;
+    if (messageReadCache.has(key) || messagePrefetchPending.has(key)) return;
+    messagePrefetchPending.add(key);
     try {
       const r = await api.read(m.id, true);
       messageReadCache.set(key, { message: r.message, body: r.body, bodyHtml: r.bodyHtml, attachments: r.attachments });
     } catch { /* prefetch is opportunistic; opening the message handles errors */ }
+    finally { messagePrefetchPending.delete(key); }
   }
 
   async function open(m: MailMessage) {
