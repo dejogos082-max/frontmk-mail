@@ -1,0 +1,2 @@
+import {useEffect,useState} from 'react';import type {MailMessage} from '../types';
+export function useWorkerSearch(messages:MailMessage[],query:string){const[result,setResult]=useState<MailMessage[]>(messages);useEffect(()=>{const worker=new Worker(new URL('../workers/search.worker.ts',import.meta.url),{type:'module'});worker.onmessage=(e:MessageEvent<{results:MailMessage[]}>)=>setResult(e.data.results);worker.postMessage({items:messages,query});return()=>worker.terminate();},[messages,query]);return result;}

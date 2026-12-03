@@ -1,0 +1,1 @@
+self.onmessage=(e:MessageEvent<{items:{from_name:string;from_email:string;subject:string;preview:string}[];query:string}>)=>{const q=e.data.query.toLowerCase().trim();self.postMessage({results:q?e.data.items.filter(m=>[m.from_name,m.from_email,m.subject,m.preview].join(' ').toLowerCase().includes(q)):e.data.items});};export{};

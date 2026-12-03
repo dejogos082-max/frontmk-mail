@@ -1,0 +1,1 @@
+export function animateElement(el:HTMLElement){el.animate([{opacity:0,transform:'translateY(6px)'},{opacity:1,transform:'translateY(0)'}],{duration:180,easing:'ease-out'});}

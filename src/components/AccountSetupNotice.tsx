@@ -1,0 +1,1 @@
+export default function AccountSetupNotice(){return <div className="setup-notice"><strong>Provisionamento administrativo</strong><p>Contas são criadas pelo administrador usando o script seguro de provisionamento. Não há cadastro público aberto.</p></div>}

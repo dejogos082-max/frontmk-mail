@@ -1,0 +1,1 @@
+class MailNavElement extends HTMLElement{connectedCallback(){this.setAttribute('role','navigation');this.setAttribute('aria-label',this.getAttribute('aria-label')||'Navegação de e-mail');}}if(typeof customElements!=='undefined'&&!customElements.get('mail-nav'))customElements.define('mail-nav',MailNavElement);
