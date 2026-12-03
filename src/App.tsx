@@ -43,7 +43,7 @@ const folders: { id: Folder; label: string; icon: ReactNode }[] = [
 ];
 
 const messageReadCache = new Map<string, SelectedMessageState>();
-const messagePrefetchPending = new Set<string>();
+const messagePrefetchPending = new Map<string, Promise<SelectedMessageState>>();
 const ACCOUNT_STORAGE_KEY = 'frontmk-mail-saved-accounts-v1';
 
 function loadSavedAccounts(): SavedMailAccount[] {
@@ -170,19 +170,22 @@ function MailApp() {
   async function prefetch(m: MailMessage) {
     if (!user) return;
     const key = user.id + ':' + m.id;
-    if (messageReadCache.has(key) || messagePrefetchPending.has(key)) return;
-    messagePrefetchPending.add(key);
-    try {
-      const r = await api.read(m.id, true);
-      messageReadCache.set(key, { message: r.message, body: r.body, bodyHtml: r.bodyHtml, attachments: r.attachments });
-    } catch { /* prefetch is opportunistic; opening the message handles errors */ }
-    finally { messagePrefetchPending.delete(key); }
+    if (messageReadCache.has(key)) return;
+    const existing = messagePrefetchPending.get(key);
+    if (existing) { await existing.catch(() => undefined); return; }
+    const task = api.read(m.id, true).then((r) => {
+      const state: SelectedMessageState = { message: r.message, body: r.body, bodyHtml: r.bodyHtml, attachments: r.attachments };
+      messageReadCache.set(key, state);
+      return state;
+    }).finally(() => messagePrefetchPending.delete(key));
+    messagePrefetchPending.set(key, task);
+    try { await task; } catch { /* prefetch is opportunistic; opening the message handles errors */ }
   }
 
   async function open(m: MailMessage) {
     try {
       const key = user!.id + ':' + m.id;
-      const cached = messageReadCache.get(key);
+      const cached = messageReadCache.get(key) || await messagePrefetchPending.get(key)?.catch(() => undefined);
       if (cached) {
         const readState = { ...cached, message: { ...cached.message, is_read: 1 } };
         setSelected(readState);
