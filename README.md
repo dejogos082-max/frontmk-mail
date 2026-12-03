@@ -1,54 +1,49 @@
-# FrontMK Mail — production architecture
+# FrontMK Mail
 
-Webmail de recebimento com frontend React + TypeScript + Vite e backend Cloudflare Workers, D1 e R2. O layout parte do protótipo `caixa-postal-demo.zip`: sidebar, pastas, lista, estrelas, leitura e painel de rascunho. A aplicação real usa API autenticada, não dados de demonstração.
+Webmail próprio de recebimento, hospedado em Cloudflare Workers, D1 e R2. O serviço não é um cliente Gmail e não envia e-mails externos.
 
-## Stack integrada
+## Produção
 
-- React + TypeScript + Vite (SPA e build otimizado)
-- Tailwind CSS + Sass; Grid, Flexbox e Container Queries
-- Framer Motion, GSAP e Web Animations API
-- Canvas 2D e WebGL para efeitos visuais leves
-- Web Component `mail-nav`
-- Web Worker para busca local
-- Service Worker para cache do shell e IndexedDB para metadados offline cifrados
-- Web Crypto API (AES-GCM local; tokens de sessão com hash no D1)
-- SSE autenticado para avisos de atualização; polling de fallback
-- Cloudflare Worker API, D1, R2 e handler de Email Routing via PostalMime
+- Webmail: https://mail.frontmk.online
+- Worker de produção: \`frontmk-mail-web\`
+- Banco de dados: D1 \`frontmk-mail\`
+- Armazenamento: R2 \`frontmk-mail-storage\`
+- Domínios habilitados: \`cysmk.online\`, \`frontmk.online\`, \`expressbeauty.online\`, \`ironvalecraft.shop\`
 
-## Estado atual
+## Cadastro e login
 
-O código está no branch `production-implementation` e em um Pull Request **draft**. Ainda não foi publicado no domínio e não substitui o Worker atual. A configuração D1/R2 é intencionalmente de staging. Não aponte o Email Routing atual para este Worker antes de testes de aceitação.
+O usuário cria a própria conta na tela **Criar conta**:
 
-## Preparar staging
+1. Escolhe um alias e um domínio habilitado.
+2. Informa um e-mail secundário e uma senha (mínimo 10 caracteres).
+3. Envia uma mensagem do e-mail secundário para \`verify@dominio\`, usando o assunto exato \`FrontMK Verify CODIGO\` mostrado na tela.
+4. Após a mensagem ser recebida e validada, clica em **Já enviei — verificar** e entra com o endereço FrontMK e a senha.
 
-1. Use Node.js 22.
-2. Crie um D1 `frontmk-mail-staging` e um bucket R2 `frontmk-mail-staging`.
-3. Substitua `REPLACE_WITH_STAGING_D1_ID` em `wrangler.toml` pelo ID do D1 de staging.
-4. Configure `APP_ORIGIN` para a URL do Worker de staging.
-5. Instale dependências e aplique `migrations/0001_initial.sql` no D1 de staging.
-6. Provisione a conta de teste pelo script `scripts/create-user.mjs` (requer Wrangler autenticado).
-7. Execute `npm run typecheck` e `npm run build`; depois teste login, receber mensagem, MIME, anexos, estrela, lixeira, SSE e modo offline.
+A confirmação é feita por mensagem recebida no Cloudflare Email Routing; o serviço não depende de envio SMTP externo. O código expira em 15 minutos e possui limite de tentativas.
 
-## Comandos
+## Desenvolvimento e staging
 
-```bash
+Use Node.js 22.
+
+\`\`\`bash
 npm install
-npm run dev
 npm run typecheck
 npm run build
-npm run deploy
-```
+\`\`\`
 
-## Segurança
+Staging: https://frontmk-mail-next.frontmk-rafael.workers.dev
 
-- Cookie `HttpOnly; Secure; SameSite=Lax`; token aleatório de 256 bits, armazenado no D1 somente como SHA-256.
-- Senhas com PBKDF2-SHA-256, 310.000 iterações e salt aleatório.
-- Origem verificada em mutações; API não habilita envio externo.
-- Corpo MIME original e anexos ficam no R2; API verifica ownership antes de servir anexos.
-- Cache offline não guarda corpo de e-mail: somente metadados cifrados com AES-GCM e chave não exportável local.
-- Para produção pública, habilitar rate limiting por IP/conta e proteção contra abuso antes de provisionar usuários.
-- Segredos não devem ser commitados. Não use o banco/bucket ativos como staging.
+O workflow \`.github/workflows/deploy-staging.yml\` aplica as migrações de staging, publica os assets e testa health/domínios/cadastro. O staging usa D1 e R2 separados.
 
-## Limitações ainda a validar
+## Produção
 
-A interpretação MIME e compatibilidade do handler Email Routing devem ser verificadas em staging com e-mails reais, incluindo multipart, HTML e anexos. SSE em Cloudflare pode encerrar conexões longas; o cliente reconecta e usa polling de fallback. A UI de anexos e recuperação de senha ainda precisam ser completadas antes de abrir o serviço a usuários finais.
+O workflow \`.github/workflows/deploy-production.yml\` publica somente a branch \`production\` ou pode ser iniciado manualmente. Ele aplica migrações aditivas em \`migrations/production\`, preserva as tabelas antigas para rollback, copia as contas/domínios/sessões/mensagens/anexos existentes e publica o Worker de produção.
+
+Não remova as tabelas legadas nem o bucket R2 de produção: os objetos de mensagens existentes são reutilizados pelos registros migrados.
+
+## Segurança e limitações
+
+- Senhas são derivadas com PBKDF2-SHA-256; sessões usam token aleatório em cookie HttpOnly, Secure e SameSite=Lax.
+- A senha nunca é exibida nem armazenada em texto simples.
+- A verificação do e-mail secundário é realizada pelo remetente real da mensagem recebida.
+- O webmail é somente de recebimento; composição salva rascunhos, mas envio externo permanece desativado.
