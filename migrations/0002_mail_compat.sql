@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS mail_domains(domain TEXT PRIMARY KEY,zone_id TEXT NOT NULL,enabled INTEGER NOT NULL DEFAULT 0,mail_provider TEXT,verified_at TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS mail_users(id TEXT PRIMARY KEY,email_address TEXT NOT NULL UNIQUE COLLATE NOCASE,alias TEXT NOT NULL,domain TEXT NOT NULL,secondary_email TEXT NOT NULL,password_hash TEXT NOT NULL,password_salt TEXT NOT NULL,verified_at TEXT,created_at TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',display_name TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS mail_users_domain_status_idx ON mail_users(domain,status);
+CREATE TABLE IF NOT EXISTS mail_sessions(id_hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES mail_users(id) ON DELETE CASCADE,created_at INTEGER NOT NULL,expires_at INTEGER NOT NULL,revoked_at INTEGER);
+CREATE INDEX IF NOT EXISTS mail_sessions_user_idx ON mail_sessions(user_id);
+CREATE TABLE IF NOT EXISTS mail_verification_codes(user_id TEXT PRIMARY KEY REFERENCES mail_users(id) ON DELETE CASCADE,code_hmac TEXT NOT NULL,expires_at INTEGER NOT NULL,last_sent_at INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,used_at INTEGER);
+CREATE TABLE IF NOT EXISTS mail_messages(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES mail_users(id) ON DELETE CASCADE,mailbox TEXT NOT NULL DEFAULT 'inbox',from_name TEXT NOT NULL DEFAULT '',from_email TEXT NOT NULL DEFAULT '',to_email TEXT NOT NULL DEFAULT '',subject TEXT NOT NULL DEFAULT '(sem assunto)',preview TEXT NOT NULL DEFAULT '',received_at INTEGER NOT NULL,is_read INTEGER NOT NULL DEFAULT 0,is_starred INTEGER NOT NULL DEFAULT 0,labels TEXT NOT NULL DEFAULT '[]',r2_key TEXT,size_bytes INTEGER NOT NULL DEFAULT 0,body_text TEXT,body_html TEXT,is_spam INTEGER NOT NULL DEFAULT 0,is_deleted INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS mail_messages_user_received_idx ON mail_messages(user_id,received_at DESC);
+CREATE INDEX IF NOT EXISTS mail_messages_user_folder_idx ON mail_messages(user_id,mailbox,received_at DESC);
+CREATE TABLE IF NOT EXISTS mail_attachments(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES mail_users(id) ON DELETE CASCADE,message_id TEXT NOT NULL REFERENCES mail_messages(id) ON DELETE CASCADE,r2_key TEXT NOT NULL,filename TEXT NOT NULL,mime_type TEXT NOT NULL,size_bytes INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mail_drafts(id TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES mail_users(id) ON DELETE CASCADE,to_field TEXT NOT NULL DEFAULT '',subject TEXT NOT NULL DEFAULT '',body TEXT NOT NULL DEFAULT '',updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS mail_event_log(id INTEGER PRIMARY KEY AUTOINCREMENT,user_id TEXT NOT NULL,message_id TEXT NOT NULL,event_type TEXT NOT NULL,created_at INTEGER NOT NULL);
+INSERT OR IGNORE INTO mail_domains(domain,zone_id,enabled,mail_provider,verified_at) VALUES
+('cysmk.online','29377c593c5ba52a6e38e42204e8318d',1,'cloudflare-routing','2026-12-03'),
+('expressbeauty.online','8738331bd1460eb2fe752885e6628615',1,'cloudflare-routing','2026-12-03'),
+('frontmk.online','f33601846a79a53d3b7e3c5b4df97138',1,'cloudflare-routing','2026-12-03'),
+('ironvalecraft.shop','a07a0a072c64ee8089ebc27a494c28af',1,'cloudflare-routing','2026-12-03');

@@ -17,4 +17,5 @@ bucket_name = "frontmk-mail-staging"
 [vars]
 MAIL_DOMAIN = "cysmk.online"
 APP_ORIGIN = "https://frontmk-mail-next.frontmk-rafael.workers.dev"
-SESSION_COOKIE = "frontmk_session"
+SESSION_COOKIE = "fm_session"
+VERIFY_SECRET = "frontmk-staging-only-verification-secret-2026"
