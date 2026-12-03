@@ -6,7 +6,7 @@ function setCookie(token:string,e:Env,age=2592000){return `${cookieName(e)}=${to
 function hex(b:Uint8Array){return Array.from(b,x=>x.toString(16).padStart(2,'0')).join('');}
 async function passwordHash(password:string,salt:Uint8Array){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);const b=await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},k,256);return hex(new Uint8Array(b));}
 function getToken(req:Request,e:Env){return req.headers.get('cookie')?.split(';').map(x=>x.trim()).find(x=>x.startsWith(cookieName(e)+'='))?.slice(cookieName(e).length+1)||'';}
-function newToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\\+/g,'-').replace(/\\//g,'_').replace(/=+$/,'');}
+function newToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 async function tokenId(token:string){return hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))));}
 async function auth(req:Request,e:Env){const token=getToken(req,e);if(!token)return null;return e.DB.prepare('SELECT u.id,u.email,u.display_name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=? AND s.expires_at>? AND u.disabled=0').bind(await tokenId(token),now()).first<{id:string;email:string;display_name:string}>();}
 async function parse<T>(r:Request):Promise<T>{return r.json() as Promise<T>;}
