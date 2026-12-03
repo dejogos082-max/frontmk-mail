@@ -1,9 +1,483 @@
-import {createElement,useCallback,useEffect,useState} from 'react';import {AnimatePresence} from 'framer-motion';import {gsap} from 'gsap';import {api} from './lib/api';import type {Folder,MailAttachment,MailMessage,User} from './types';import InboxList from './components/InboxList';import AttachmentList from './components/AttachmentList';import Compose from './components/Compose';import Login from './components/Login';import {AmbientCanvas,WebGLAccent} from './components/MailEffects';import './components/mail-nav';import {cacheMetadata,readCachedMetadata} from './lib/offline';import {useWorkerSearch} from './lib/useWorkerSearch';import {animateElement} from './components/MessageTools';
-const folders:{id:Folder;label:string;icon:string}[]=[{id:'inbox',label:'Caixa de entrada',icon:'▣'},{id:'starred',label:'Com estrela',icon:'☆'},{id:'sent',label:'Enviados',icon:'↗'},{id:'drafts',label:'Rascunhos',icon:'▤'},{id:'spam',label:'Spam',icon:'⚑'},{id:'trash',label:'Lixeira',icon:'⌫'}];
-function MailApp(){const[user,setUser]=useState<User|null>(null),[folder,setFolder]=useState<Folder>('inbox'),[messages,setMessages]=useState<MailMessage[]>([]),[query,setQuery]=useState(''),[selected,setSelected]=useState<{message:MailMessage;body:string;attachments?:MailAttachment[]}|null>(null),[compose,setCompose]=useState(false),[loading,setLoading]=useState(false),[error,setError]=useState(''),[mobile,setMobile]=useState(false),[dark,setDark]=useState(true);
-const refresh=useCallback(async()=>{if(!user)return;setLoading(true);try{const r=await api.messages(folder,query);setMessages(r.messages);void cacheMetadata(r.messages);setError('');}catch(e){const cached=await readCachedMetadata();if(cached.length)setMessages(cached);setError(e instanceof Error?e.message:'Falha ao carregar');}finally{setLoading(false);}},[user,folder,query]);
-useEffect(()=>{api.session().then(r=>setUser(r.user)).catch(()=>setUser(null));},[]);useEffect(()=>{void refresh();},[refresh]);useEffect(()=>{if(!user)return;const es=new EventSource('/api/events');es.addEventListener('refresh',()=>void refresh());const timer=setInterval(()=>{if(es.readyState!==EventSource.OPEN)void refresh();},45000);return()=>{es.close();clearInterval(timer);};},[user,refresh]);useEffect(()=>{document.documentElement.dataset.theme=dark?'dark':'light';},[dark]);useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();document.getElementById('search')?.focus();}if(e.key==='Escape'){setSelected(null);setCompose(false);}};addEventListener('keydown',key);return()=>removeEventListener('keydown',key);},[]);
-async function login(email:string,password:string){const r=await api.login(email,password);setUser(r.user);}async function open(m:MailMessage){try{const r=await api.read(m.id);setSelected(r);setMessages(x=>x.map(v=>v.id===m.id?{...v,is_read:1}:v));requestAnimationFrame(()=>{const el=document.querySelector('.message-view') as HTMLElement|null;if(el){animateElement(el);gsap.fromTo(el,{opacity:0,y:8},{opacity:1,y:0,duration:.25});}});}catch(e){setError(e instanceof Error?e.message:'Não foi possível abrir');}}async function star(m:MailMessage){await api.star(m.id,!m.is_starred);setMessages(x=>x.map(v=>v.id===m.id?{...v,is_starred:v.is_starred?0:1}:v));}async function move(m:MailMessage,to:string){await api.move(m.id,to);setSelected(null);void refresh();}async function draft(to:string,subject:string,body:string){await api.saveDraft(crypto.randomUUID(),to,subject,body);}
-const filtered=useWorkerSearch(messages,query);if(!user)return <Login onLogin={login}/>;const title=folders.find(x=>x.id===folder)?.label||folder;
-return <div className="app-shell"><AmbientCanvas/><WebGLAccent/><aside className={`sidebar ${mobile?'open':''}`}><div className="brand"><span className="brand-mark">FM</span>FrontMK <b>Mail</b></div><button className="compose-button" onClick={()=>setCompose(true)}>＋ Nova mensagem</button>{createElement('mail-nav' as any,null,<nav>{folders.map(f=><button key={f.id} className={folder===f.id?'active':''} onClick={()=>{setFolder(f.id);setSelected(null);setMobile(false);}}><span>{f.icon}</span>{f.label}</button>)}</nav>)}<div className="sidebar-bottom"><button onClick={()=>setDark(x=>!x)}>{dark?'☼ Tema claro':'☾ Tema escuro'}</button><button onClick={()=>api.logout().then(()=>setUser(null))}>↪ Sair</button><div className="account"><span className="avatar mini">{user.display_name[0]?.toUpperCase()}</span><div><strong>{user.display_name}</strong><small>{user.email}</small></div></div></div></aside><main className="main-area"><header className="topbar"><button className="mobile-menu" onClick={()=>setMobile(x=>!x)}>☰</button><h1>{selected?'Mensagem':title}</h1><div className="search-wrap">⌕<input id="search" type="search" placeholder="Buscar mensagens · Ctrl K" value={query} onChange={e=>setQuery(e.target.value)}/><kbd>⌘ K</kbd></div><button className="icon-button" onClick={()=>void refresh()}>↻</button></header>{error&&<div className="notice">{error}</div>}<section className="content">{selected?<article className="message-view"><div className="message-actions"><button onClick={()=>setSelected(null)}>← Voltar</button><div><button onClick={()=>void star(selected.message)}>{selected.message.is_starred?'★':'☆'}</button><button onClick={()=>void move(selected.message,'trash')}>⌫</button></div></div><h2>{selected.message.subject||'(sem assunto)'}</h2><div className="message-meta"><span className="avatar">{selected.message.from_name[0]?.toUpperCase()}</span><div><strong>{selected.message.from_name||selected.message.from_email}</strong><small>{selected.message.from_email} · {selected.message.to_email}</small></div><time>{new Date(selected.message.received_at).toLocaleString('pt-BR')}</time></div><div className="message-body">{selected.body||selected.message.preview}</div><AttachmentList attachments={selected.attachments||[]}/></article>:<><div className="section-heading"><div><p className="eyebrow">FRONTMK MAIL</p><h2>{title}</h2><p>{messages.length} mensagens</p></div><button className="filter-button" onClick={()=>setQuery('')}>Limpar busca</button></div>{loading&&!messages.length?<p className="loading">Carregando…</p>:filtered.length?<InboxList messages={filtered} onOpen={open} onStar={star}/>:<div className="empty-state"><div>✉</div><h3>Esta caixa está vazia</h3><p>As novas mensagens recebidas aparecerão aqui.</p></div>}</>}</section><footer className="statusbar"><span>● Conexão protegida</span><span>Atualização automática · offline parcial</span></footer></main><AnimatePresence>{compose&&<Compose onSave={draft} onClose={()=>setCompose(false)}/>}</AnimatePresence></div>}
-export default function App(){return <MailApp/>}
+import { createElement, useCallback, useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { gsap } from 'gsap';
+import { api } from './lib/api';
+import type { Folder, MailMessage, User } from './types';
+import InboxList from './components/InboxList';
+import Compose from './components/Compose';
+import Login from './components/Login';
+import MessageReader, { type SelectedMessageState } from './components/MessageReader';
+import { AmbientCanvas, WebGLAccent } from './components/MailEffects';
+import './components/mail-nav';
+import { cacheMetadata, readCachedMetadata } from './lib/offline';
+import { useWorkerSearch } from './lib/useWorkerSearch';
+import { animateElement } from './components/MessageTools';
+import {
+  AlertCircleIcon,
+  CloseIcon,
+  ComposeIcon,
+  DraftsIcon,
+  InboxIcon,
+  LogoutIcon,
+  MailIcon,
+  MenuIcon,
+  MoonIcon,
+  RefreshIcon,
+  SearchIcon,
+  SendIcon,
+  SpamIcon,
+  StarIcon,
+  SunIcon,
+  TrashIcon,
+} from './components/Icons';
+
+const folders: { id: Folder; label: string; icon: ReactNode }[] = [
+  { id: 'inbox', label: 'Caixa de entrada', icon: <InboxIcon size={17} /> },
+  { id: 'starred', label: 'Com estrela', icon: <StarIcon size={17} /> },
+  { id: 'sent', label: 'Enviados', icon: <SendIcon size={17} /> },
+  { id: 'drafts', label: 'Rascunhos', icon: <DraftsIcon size={17} /> },
+  { id: 'spam', label: 'Spam', icon: <SpamIcon size={17} /> },
+  { id: 'trash', label: 'Lixeira', icon: <TrashIcon size={17} /> },
+];
+
+function MailApp() {
+  const [user, setUser] = useState<User | null>(null);
+  const [folder, setFolder] = useState<Folder>('inbox');
+  const [messages, setMessages] = useState<MailMessage[]>([]);
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState<SelectedMessageState | null>(null);
+  const [readingExpanded, setReadingExpanded] = useState(false);
+  const [compose, setCompose] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [mobile, setMobile] = useState(false);
+  const [dark, setDark] = useState(true);
+
+  const refresh = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      const r = await api.messages(folder, query);
+      setMessages(r.messages);
+      void cacheMetadata(r.messages);
+      setError('');
+    } catch (e) {
+      const cached = await readCachedMetadata();
+      if (cached.length) setMessages(cached);
+      setError(e instanceof Error ? e.message : 'Falha ao carregar mensagens.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user, folder, query]);
+
+  useEffect(() => {
+    api
+      .session()
+      .then((r) => setUser(r.user))
+      .catch(() => setUser(null));
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!user) return;
+    const es = new EventSource('/api/events');
+    es.addEventListener('refresh', () => void refresh());
+    const timer = setInterval(() => {
+      if (es.readyState !== EventSource.OPEN) void refresh();
+    }, 45000);
+    return () => {
+      es.close();
+      clearInterval(timer);
+    };
+  }, [user, refresh]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  }, [dark]);
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.getElementById('search')?.focus();
+      }
+      if (e.key === 'Escape') {
+        if (compose) {
+          setCompose(false);
+        } else if (mobile) {
+          setMobile(false);
+        } else if (selected) {
+          setSelected(null);
+          setReadingExpanded(false);
+        }
+      }
+    };
+    addEventListener('keydown', key);
+    return () => removeEventListener('keydown', key);
+  }, [compose, mobile, selected]);
+
+  async function login(email: string, password: string) {
+    const r = await api.login(email, password);
+    setUser(r.user);
+  }
+
+  async function open(m: MailMessage) {
+    try {
+      const r = await api.read(m.id);
+      setSelected(r);
+      setMessages((x) => x.map((v) => (v.id === m.id ? { ...v, is_read: 1 } : v)));
+      setError('');
+      requestAnimationFrame(() => {
+        const el = document.querySelector('.message-view') as HTMLElement | null;
+        if (el) {
+          animateElement(el);
+          if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            gsap.fromTo(
+              el,
+              { opacity: 0, y: 8 },
+              { opacity: 1, y: 0, duration: 0.22, ease: 'power2.out', clearProps: 'transform' }
+            );
+          }
+        }
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível abrir a mensagem.');
+    }
+  }
+
+  async function star(m: MailMessage) {
+    const nextStarred = !m.is_starred;
+    try {
+      await api.star(m.id, nextStarred);
+      setMessages((x) =>
+        x.map((v) => (v.id === m.id ? { ...v, is_starred: nextStarred ? 1 : 0 } : v))
+      );
+      setSelected((prev) =>
+        prev && prev.message.id === m.id
+          ? { ...prev, message: { ...prev.message, is_starred: nextStarred ? 1 : 0 } }
+          : prev
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível atualizar a estrela.');
+    }
+  }
+
+  async function move(m: MailMessage, to: string) {
+    try {
+      await api.move(m.id, to);
+      setSelected(null);
+      setReadingExpanded(false);
+      void refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível mover a mensagem.');
+    }
+  }
+
+  async function draft(to: string, subject: string, body: string) {
+    await api.saveDraft(crypto.randomUUID(), to, subject, body);
+  }
+
+  const filtered = useWorkerSearch(messages, query);
+
+  if (!user) {
+    return <Login onLogin={login} dark={dark} onToggleTheme={() => setDark((x) => !x)} />;
+  }
+
+  const title = folders.find((x) => x.id === folder)?.label || folder;
+  const unreadCount = messages.filter((m) => !m.is_read).length;
+
+  return (
+    <div className="app-shell">
+      <AmbientCanvas />
+      <WebGLAccent />
+
+      <AnimatePresence>
+        {mobile && (
+          <motion.div
+            className="sidebar-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => setMobile(false)}
+            aria-hidden="true"
+          />
+        )}
+      </AnimatePresence>
+
+      <aside className={`sidebar${mobile ? ' open' : ''}`} aria-label="Menu lateral">
+        <div className="sidebar-top">
+          <div className="brand">
+            <span className="brand-mark" aria-hidden="true">
+              FM
+            </span>
+            <span className="brand-wordmark">
+              FrontMK <b>Mail</b>
+            </span>
+          </div>
+          <button
+            type="button"
+            className="sidebar-close-btn"
+            onClick={() => setMobile(false)}
+            aria-label="Fechar menu"
+          >
+            <CloseIcon size={16} />
+          </button>
+        </div>
+
+        <button type="button" className="compose-button" onClick={() => setCompose(true)}>
+          <ComposeIcon size={16} />
+          <span>Nova mensagem</span>
+        </button>
+
+        {createElement(
+          'mail-nav' as any,
+          { className: 'mail-nav-host' },
+          <nav>
+            {folders.map((f) => {
+              const active = folder === f.id;
+              return (
+                <button
+                  type="button"
+                  key={f.id}
+                  className={active ? 'active' : ''}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => {
+                    setFolder(f.id);
+                    setSelected(null);
+                    setReadingExpanded(false);
+                    setMobile(false);
+                  }}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="active-nav-indicator"
+                      className="nav-active-bg"
+                      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                    />
+                  )}
+                  <span className="nav-item-content">
+                    <span className="nav-icon">{f.icon}</span>
+                    <span className="nav-label">{f.label}</span>
+                  </span>
+                </button>
+              );
+            })}
+          </nav>
+        )}
+
+        <div className="sidebar-bottom">
+          <div className="sidebar-utility-actions">
+            <button type="button" onClick={() => setDark((x) => !x)}>
+              {dark ? <SunIcon size={16} /> : <MoonIcon size={16} />}
+              <span>{dark ? 'Tema claro' : 'Tema escuro'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                api.logout().then(() => {
+                  setUser(null);
+                  setSelected(null);
+                  setReadingExpanded(false);
+                })
+              }
+            >
+              <LogoutIcon size={16} />
+              <span>Sair</span>
+            </button>
+          </div>
+
+          <div className="account">
+            <span className="avatar mini" aria-hidden="true">
+              {user.display_name[0]?.toUpperCase() || 'U'}
+            </span>
+            <div className="account-info">
+              <strong>{user.display_name}</strong>
+              <small title={user.email}>{user.email}</small>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="mobile-menu"
+              onClick={() => setMobile((x) => !x)}
+              aria-label="Abrir menu de pastas"
+            >
+              <MenuIcon size={18} />
+            </button>
+            <h1>{title}</h1>
+          </div>
+
+          <div className="search-wrap">
+            <SearchIcon size={15} className="search-icon" />
+            <input
+              id="search"
+              type="search"
+              aria-label="Buscar mensagens"
+              placeholder="Buscar remetente, assunto ou conteúdo"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query ? (
+              <button
+                type="button"
+                className="search-clear"
+                onClick={() => setQuery('')}
+                aria-label="Limpar busca"
+              >
+                <CloseIcon size={13} />
+              </button>
+            ) : (
+              <kbd aria-hidden="true">⌘ K</kbd>
+            )}
+          </div>
+
+          <button
+            type="button"
+            className={`icon-button refresh-btn${loading ? ' is-spinning' : ''}`}
+            onClick={() => void refresh()}
+            aria-label="Atualizar mensagens"
+            title="Atualizar mensagens"
+          >
+            <RefreshIcon size={16} />
+          </button>
+        </header>
+
+        {error && (
+          <div className="notice" role="alert">
+            <div className="notice-content">
+              <AlertCircleIcon size={16} />
+              <span>{error}</span>
+            </div>
+            <button
+              type="button"
+              className="notice-dismiss"
+              onClick={() => setError('')}
+              aria-label="Fechar aviso"
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        )}
+
+        <section
+          className={`workspace${selected ? ' has-selection' : ''}${readingExpanded && selected ? ' reading-expanded' : ''}`}
+        >
+          <div className="mail-list-pane">
+            <div className="pane-header">
+              <div className="pane-heading-meta">
+                <h2>{title}</h2>
+                <p>
+                  <span className="tabular-val">
+                    {filtered.length} {filtered.length === 1 ? 'mensagem' : 'mensagens'}
+                  </span>
+                  {unreadCount > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="unread-counter tabular-val">
+                        {unreadCount} {unreadCount === 1 ? 'não lida' : 'não lidas'}
+                      </span>
+                    </>
+                  )}
+                </p>
+              </div>
+
+              {query && (
+                <button
+                  type="button"
+                  className="filter-button"
+                  onClick={() => setQuery('')}
+                >
+                  Limpar busca
+                </button>
+              )}
+            </div>
+
+            <div className="mail-list-scroll">
+              {loading && !messages.length ? (
+                <div className="skeleton-list" aria-label="Carregando mensagens">
+                  {[0, 1, 2, 3, 4].map((idx) => (
+                    <div className="skeleton-row" key={idx}>
+                      <span className="skeleton-avatar" />
+                      <div className="skeleton-lines">
+                        <span className="skeleton-line short" />
+                        <span className="skeleton-line medium" />
+                        <span className="skeleton-line long" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : filtered.length ? (
+                <InboxList
+                  messages={filtered}
+                  selectedId={selected?.message.id ?? null}
+                  onOpen={open}
+                  onStar={star}
+                />
+              ) : (
+                <div className="empty-state">
+                  <div className="empty-state-icon" aria-hidden="true">
+                    <MailIcon size={26} />
+                  </div>
+                  <h3>{query ? 'Nenhum resultado encontrado' : 'Esta caixa está vazia'}</h3>
+                  <p>
+                    {query
+                      ? 'Tente outro termo ou limpe o filtro de busca.'
+                      : 'As novas mensagens recebidas aparecerão aqui automaticamente.'}
+                  </p>
+                  {query && (
+                    <button
+                      type="button"
+                      className="filter-button"
+                      onClick={() => setQuery('')}
+                    >
+                      Limpar busca
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="reader-pane">
+            <MessageReader
+              selected={selected}
+              folderLabel={title}
+              totalCount={filtered.length}
+              expanded={readingExpanded}
+              onToggleExpand={() => setReadingExpanded((x) => !x)}
+              onClose={() => {
+                setSelected(null);
+                setReadingExpanded(false);
+              }}
+              onStar={(m) => void star(m)}
+              onTrash={(m) => void move(m, 'trash')}
+            />
+          </div>
+        </section>
+
+        <footer className="statusbar">
+          <span>FrontMK Mail</span>
+          <span>Caixa de recebimento · atualização automática</span>
+        </footer>
+      </main>
+
+      <AnimatePresence>
+        {compose && <Compose onSave={draft} onClose={() => setCompose(false)} />}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export default function App() {
+  return <MailApp />;
+}
