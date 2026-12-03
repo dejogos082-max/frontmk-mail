@@ -27,6 +27,6 @@
     "typescript": "~5.8.3",
     "vite": "^6.3.5",
     "wrangler": "^4.20.0",
-    "@cloudflare/workers-types": "^4.20251118.0"
+    "@cloudflare/workers-types": "^5.20261129.1"
   }
 }
