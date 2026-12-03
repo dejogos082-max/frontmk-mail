@@ -130,19 +130,19 @@ async function api(req: Request, e: Env): Promise<Response> {
     else if (folder === 'starred') { where = 'user_id=? AND is_starred=1 AND is_deleted=0 AND is_spam=0'; }
     else { where += ' AND mailbox=?'; args.push(folder); }
     if (q) { where += ' AND (subject LIKE ? OR from_name LIKE ? OR from_email LIKE ? OR preview LIKE ?)'; const like = '%' + q.replace(/[%_]/g, '') + '%'; args.push(like, like, like, like); }
-    const rows = await e.DB.prepare('SELECT id,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,mailbox FROM mail_messages WHERE ' + where + ' ORDER BY received_at DESC LIMIT 100').bind(...args).all<any>();
+    const rows = await e.DB.prepare('SELECT id,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,mailbox,(SELECT COUNT(*) FROM mail_attachments a WHERE a.message_id=mail_messages.id AND a.user_id=mail_messages.user_id) AS attachment_count FROM mail_messages WHERE ' + where + ' ORDER BY received_at DESC LIMIT 100').bind(...args).all<any>();
     return json({ messages: (rows.results || []).map(m => ({ ...m, labels: JSON.parse(m.labels || '[]') })) });
   }
 
   const read = path.match(/^\/api\/messages\/([\w-]+)$/);
   if (method === 'GET' && read) {
-    const m = await e.DB.prepare('SELECT * FROM mail_messages WHERE id=? AND user_id=?').bind(read[1], user.id).first<any>();
+    const m = await e.DB.prepare('SELECT id,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,mailbox,body_text FROM mail_messages WHERE id=? AND user_id=?').bind(read[1], user.id).first<any>();
     if (!m) return json({ error: 'Mensagem não encontrada' }, 404);
-    await e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(m.id, user.id).run();
-    let body = m.body_text || '';
-    if (!body && m.r2_key) { const obj = await e.MAIL_BUCKET.get(m.r2_key); if (obj) { const parsed = await PostalMime.parse(await obj.arrayBuffer()); body = parsed.text || ''; } }
-    const attachments = await e.DB.prepare('SELECT id,filename,mime_type,size_bytes FROM mail_attachments WHERE message_id=? AND user_id=?').bind(m.id, user.id).all();
-    return json({ message: { ...m, labels: JSON.parse(m.labels || '[]'), is_read: 1 }, body, attachments: attachments.results });
+    const [, attachments] = await Promise.all([
+      e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(m.id, user.id).run(),
+      e.DB.prepare('SELECT id,filename,mime_type,size_bytes,expires_at FROM mail_attachments WHERE message_id=? AND user_id=? ORDER BY filename').bind(m.id, user.id).all()
+    ]);
+    return json({ message: { ...m, labels: JSON.parse(m.labels || '[]'), is_read: 1 }, body: m.body_text || m.preview || '', attachments: attachments.results || [] });
   }
 
   const star = path.match(/^\/api\/messages\/([\w-]+)\/star$/);
@@ -166,16 +166,22 @@ async function api(req: Request, e: Env): Promise<Response> {
     return json({ id });
   }
   if (method === 'GET' && path === '/api/events') {
-    const stream = new ReadableStream({ start(controller) { controller.enqueue(enc.encode('retry: 5000\n: connected\n\n')); let count = 0; const timer = setInterval(() => { controller.enqueue(enc.encode('event: refresh\ndata: ' + JSON.stringify({ at: Date.now() }) + '\n\n')); if (++count >= 40) { clearInterval(timer); controller.close(); } }, 15000); req.signal.addEventListener('abort', () => { clearInterval(timer); try { controller.close(); } catch {} }); } });
+    const stream = new ReadableStream({ start(controller) { controller.enqueue(enc.encode('retry: 5000\n: connected\n\n')); let count = 0; const timer = setInterval(() => { controller.enqueue(enc.encode('event: refresh\ndata: ' + JSON.stringify({ at: Date.now() }) + '\n\n')); if (++count >= 40) { clearInterval(timer); controller.close(); } }, 5000); req.signal.addEventListener('abort', () => { clearInterval(timer); try { controller.close(); } catch {} }); } });
     return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'connection': 'keep-alive' } });
   }
   const attachment = path.match(/^\/api\/attachments\/([\w-]+)$/);
   if (method === 'GET' && attachment) {
-    const a = await e.DB.prepare('SELECT r2_key,filename,mime_type FROM mail_attachments WHERE id=? AND user_id=?').bind(attachment[1], user.id).first<any>();
+    const a = await e.DB.prepare('SELECT r2_key,filename,mime_type,size_bytes,expires_at FROM mail_attachments WHERE id=? AND user_id=?').bind(attachment[1], user.id).first<any>();
     if (!a) return json({ error: 'Anexo não encontrado' }, 404);
+    if (a.expires_at && a.expires_at <= now()) return json({ error: 'Este arquivo expirou e foi removido da nuvem' }, 410);
     const obj = await e.MAIL_BUCKET.get(a.r2_key);
     if (!obj) return json({ error: 'Arquivo não encontrado' }, 404);
-    return new Response(obj.body, { headers: { 'content-type': a.mime_type || 'application/octet-stream', 'content-disposition': 'attachment; filename="' + String(a.filename).replace(/["\\]/g, '_') + '"', 'cache-control': 'private, no-store' } });
+    const mime = String(a.mime_type || 'application/octet-stream').toLowerCase();
+    const inlineAllowed = /^(image\/(jpeg|png|gif|webp|avif|bmp)|application\/pdf|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+)$/.test(mime);
+    const inline = url.searchParams.get('inline') === '1' && inlineAllowed;
+    const safeName = String(a.filename || 'attachment').replace(/[\r\n"\\]/g, '_');
+    const disposition = inline ? 'inline' : 'attachment';
+    return new Response(obj.body, { headers: { 'content-type': mime, 'content-disposition': disposition + '; filename="' + safeName + '"; filename*=UTF-8\'\'' + encodeURIComponent(String(a.filename || 'attachment')), 'content-length': String(a.size_bytes), 'cache-control': 'private, max-age=300', 'accept-ranges': 'none', 'x-content-type-options': 'nosniff' } });
   }
   return json({ error: 'Rota não encontrada' }, 404);
 }
@@ -195,11 +201,25 @@ export default {
     } else res = await e.ASSETS.fetch(req);
     return secure(res);
   },
+  async scheduled(_controller: ScheduledController, e: Env) {
+    const timestamp = now();
+    const expiredAttachments = await e.DB.prepare('SELECT id,r2_key FROM mail_attachments WHERE expires_at IS NOT NULL AND expires_at<=?').bind(timestamp).all<{id:string;r2_key:string}>();
+    for (const a of expiredAttachments.results || []) {
+      await e.MAIL_BUCKET.delete(a.r2_key);
+      await e.DB.prepare('DELETE FROM mail_attachments WHERE id=?').bind(a.id).run();
+    }
+    const expiredRaw = await e.DB.prepare('SELECT id,r2_key FROM mail_messages WHERE raw_expires_at IS NOT NULL AND raw_expires_at<=? AND r2_key IS NOT NULL').bind(timestamp).all<{id:string;r2_key:string}>();
+    for (const m of expiredRaw.results || []) {
+      await e.MAIL_BUCKET.delete(m.r2_key);
+      await e.DB.prepare('UPDATE mail_messages SET r2_key=NULL,raw_expires_at=NULL WHERE id=?').bind(m.id).run();
+    }
+  },
   async email(message: ForwardableEmailMessage, e: Env) {
     const to = emailNorm(message.to), from = emailNorm(message.from), domain = to.split('@')[1] || '';
     try {
       const dom = await e.DB.prepare('SELECT domain FROM mail_domains WHERE domain=? AND enabled=1').bind(domain).first();
       if (!dom) { message.setReject('Recipient domain not configured'); return; }
+      if (message.rawSize > 25 * 1024 * 1024) { message.setReject('Message exceeds Cloudflare Email Routing 25 MiB limit'); return; }
       const bytes = await new Response(message.raw).arrayBuffer(), parsed = await PostalMime.parse(bytes);
       if (to === 'verify@' + domain) {
         const code = String(parsed.subject || '').match(/FrontMK Verify\s+(\d{8})/i)?.[1];
@@ -216,15 +236,15 @@ export default {
       }
       const user = await e.DB.prepare("SELECT id FROM mail_users WHERE email_address=? AND status='active'").bind(to).first<{ id: string }>();
       if (!user) { message.setReject('Mailbox does not exist or is not verified'); return; }
-      const id = uid(), key = 'incoming/' + new Date().toISOString().slice(0, 10) + '/' + id + '.eml';
-      await e.MAIL_BUCKET.put(key, bytes, { httpMetadata: { contentType: 'message/rfc822' } });
+      const id = uid();
       const fromAddress = parsed.from?.address || from, fromName = parsed.from?.name || fromAddress, preview = String(parsed.text || '').replace(/\s+/g, ' ').slice(0, 240);
-      await e.DB.prepare('INSERT INTO mail_messages(id,user_id,mailbox,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,r2_key,size_bytes,body_text,body_html,is_spam,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,0,0)').bind(id, user.id, 'inbox', fromName, fromAddress, to, parsed.subject || '(sem assunto)', preview, Date.now(), '[]', key, bytes.byteLength, parsed.text || '', parsed.html || '').run();
-      for (const a of parsed.attachments || []) {
+      await e.DB.prepare('INSERT INTO mail_messages(id,user_id,mailbox,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,r2_key,size_bytes,body_text,body_html,is_spam,is_deleted) VALUES(?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?,0,0)') .bind(id, user.id, 'inbox', fromName, fromAddress, to, parsed.subject || '(sem assunto)', preview, Date.now(), '[]', null, bytes.byteLength, parsed.text || '', parsed.html || '').run();
+      await Promise.all((parsed.attachments || []).map(async (a: any) => {
         const aid = uid(), objectKey = 'attachments/' + id + '/' + aid;
+        const size = a.content.byteLength, expiresAt = size > 1024 * 1024 * 1024 ? now() + 172800 : null;
         await e.MAIL_BUCKET.put(objectKey, a.content, { httpMetadata: { contentType: a.mimeType || 'application/octet-stream' } });
-        await e.DB.prepare('INSERT INTO mail_attachments(id,user_id,message_id,r2_key,filename,mime_type,size_bytes) VALUES(?,?,?,?,?,?,?)').bind(aid, user.id, id, objectKey, a.filename || 'attachment', a.mimeType || 'application/octet-stream', a.content.byteLength).run();
-      }
+        await e.DB.prepare('INSERT INTO mail_attachments(id,user_id,message_id,r2_key,filename,mime_type,size_bytes,expires_at) VALUES(?,?,?,?,?,?,?,?)').bind(aid, user.id, id, objectKey, a.filename || 'attachment', a.mimeType || 'application/octet-stream', size, expiresAt).run();
+      }));
       await e.DB.prepare('INSERT INTO mail_event_log(user_id,message_id,event_type,created_at) VALUES(?,?,?,?)').bind(user.id, id, 'received', Date.now()).run();
       if (to === 'pix@cysmk.online') await message.forward('frontmk.gmx@gmail.com');
     } catch (err) { console.error('FrontMK inbound mail error', err); try { message.setReject('FrontMK Mail could not process message'); } catch {} }
