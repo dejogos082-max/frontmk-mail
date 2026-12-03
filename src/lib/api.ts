@@ -13,7 +13,7 @@ export const api={
  verificationStatus:(email:string,password:string)=>req<VerifyResult>('/api/verification/status',{method:'POST',body:JSON.stringify({email,password})}),
  resendVerification:(email:string,password:string)=>req<Pick<RegisterResult,'code'|'subject'|'verifyAddress'|'expiresAt'>>('/api/verification/resend',{method:'POST',body:JSON.stringify({email,password})}),
  messages:(folder:string,q:string)=>req<{messages:MailMessage[]}>('/api/messages?folder='+encodeURIComponent(folder)+'&q='+encodeURIComponent(q)),
- read:(id:string)=>req<{message:MailMessage;body:string;attachments?:{id:string;filename:string;mime_type:string;size_bytes:number}[]}>('/api/messages/'+encodeURIComponent(id)),
+ read:(id:string)=>req<{message:MailMessage;body:string;attachments:MailAttachment[]}>('/api/messages/'+encodeURIComponent(id)),
  star:(id:string,starred:boolean)=>req<{ok:boolean}>('/api/messages/'+encodeURIComponent(id)+'/star',{method:'PATCH',body:JSON.stringify({starred})}),
  move:(id:string,mailbox:string)=>req<{ok:boolean}>('/api/messages/'+encodeURIComponent(id)+'/move',{method:'PATCH',body:JSON.stringify({mailbox})}),
  saveDraft:(id:string,to:string,subject:string,body:string)=>req<{id:string}>('/api/drafts',{method:'PUT',body:JSON.stringify({id,to,subject,body})})
