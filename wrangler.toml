@@ -13,7 +13,7 @@ database_id = "REPLACE_WITH_STAGING_D1_ID"
 migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "MAIL_BUCKET"
-bucket_name = "frontmk-mail-storage"
+bucket_name = "frontmk-mail-staging"
 [vars]
 MAIL_DOMAIN = "cysmk.online"
 APP_ORIGIN = "https://mail.frontmk.online"
