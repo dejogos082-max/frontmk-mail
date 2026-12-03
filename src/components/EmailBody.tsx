@@ -69,18 +69,23 @@ function sanitizeHtml(input: string): string {
 }
 
 function linkify(text: string) {
-  const parts = text.split(URL_PATTERN);
-  return parts.map((part, index) => {
-    const href = safeUrl(part);
-    if (!href) return part;
-    const label = part.replace(/[.,!?;:)\]]+$/, '');
-    const suffix = part.slice(label.length);
-    return (
-      <span key={index}>
-        <a href={label} target="_blank" rel="noopener noreferrer nofollow">{label}</a>{suffix}
-      </span>
-    );
-  });
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  let index = 0;
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const raw = match[0];
+    const position = match.index ?? 0;
+    const trimmed = raw.replace(/[.,!?;:)\\]]+$/, '');
+    const suffix = raw.slice(trimmed.length);
+    const href = safeUrl(trimmed);
+    if (!href) continue;
+    if (position > cursor) nodes.push(text.slice(cursor, position));
+    nodes.push(<a key={index++} href={href} target="_blank" rel="noopener noreferrer nofollow">{trimmed}</a>);
+    if (suffix) nodes.push(suffix);
+    cursor = position + raw.length;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes;
 }
 
 export default function EmailBody({ text, html }: EmailBodyProps) {
