@@ -6,6 +6,7 @@ interface InboxListProps {
   messages: MailMessage[];
   selectedId?: string | null;
   onOpen: (m: MailMessage) => void;
+  onPrefetch?: (m: MailMessage) => void;
   onStar: (m: MailMessage) => void;
 }
 
@@ -23,7 +24,7 @@ function formatMessageDate(timestamp: number): string {
   return date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
 }
 
-export default function InboxList({ messages, selectedId, onOpen, onStar }: InboxListProps) {
+export default function InboxList({ messages, selectedId, onOpen, onPrefetch, onStar }: InboxListProps) {
   return (
     <div className="mail-list" role="list" aria-label="Lista de mensagens">
       {messages.map((m) => {
@@ -45,6 +46,8 @@ export default function InboxList({ messages, selectedId, onOpen, onStar }: Inbo
               type="button"
               className="mail-main"
               onClick={() => onOpen(m)}
+              onPointerEnter={() => onPrefetch?.(m)}
+              onFocus={() => onPrefetch?.(m)}
               aria-current={isSelected ? 'true' : undefined}
             >
               <span className="avatar" aria-hidden="true">
