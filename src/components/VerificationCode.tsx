@@ -7,21 +7,24 @@ function plainFromHtml(html: string) {
 }
 
 function findCode(subject: string, text: string, html?: string | null): string | null {
-  const content = (subject + '\n' + text + '\n' + (html ? plainFromHtml(html) : '')).replace(/\s+/g, ' ');
-  const keyword = /(?:verification|verify|security|one[ -]?time|otp|authentication|login|sign[ -]?in|access|c[oó]digo|verifica[cç][aã]o|seguran[cç]a|acesso)/i;
-  const code = /(?:^|[^A-Z0-9])([A-Z0-9]{4,8})(?![A-Z0-9])/i;
-  const codeBefore = /(?:^|[^A-Z0-9])([A-Z0-9]{4,8})(?![A-Z0-9])[^.!?]{0,45}(?:verification|verify|security|otp|login|c[oó]digo|verifica[cç][aã]o|seguran[cç]a)/i;
-  const after = content.match(/(?:verification|verify|security|one[ -]?time|otp|authentication|login|sign[ -]?in|access|c[oó]digo|verifica[cç][aã]o|seguran[cç]a|acesso)[^.!?]{0,60}/i);
+  const content = (subject + '\\n' + text + '\\n' + (html ? plainFromHtml(html) : '')).replace(/\\s+/g, ' ');
+  const context = /(?:verification|verify|security|one[ -]?time|otp|authentication|login|sign[ -]?in|access|c[oó]digo|verifica[cç][aã]o|seguran[cç]a|acesso)/i;
+  const numeric = /(?:^|[^A-Z0-9])(\\d{4,8})(?![A-Z0-9])/i;
+  const candidates = (segment: string) => (segment.match(/(?:^|[^A-Z0-9])([A-Z0-9]{4,8})(?![A-Z0-9])/gi) || [])
+    .map((item) => item.match(/[A-Z0-9]{4,8}/i)?.[0] || '')
+    .filter((item) => item && !/^(?:code|codigo|código|your|the|is|for|here|login|verify|otp|test|http)$/i.test(item));
+  const after = content.match(/(?:verification|verify|security|one[ -]?time|otp|authentication|login|sign[ -]?in|access|c[oó]digo|verifica[cç][aã]o|seguran[cç]a|acesso)[^.!?]{0,85}/i);
   if (after) {
-    const found = after[0].match(code);
-    if (found && !/^\d{4}$/.test(found[1]) === false) return found[1];
-    if (found) return found[1];
+    const digits = after[0].match(numeric);
+    if (digits && !/^20(?:19|20|21|22|23|24|25|26|27|28|29|30)$/.test(digits[1])) return digits[1];
+    const list = candidates(after[0]);
+    if (list.length) return list[list.length - 1];
   }
-  const before = content.match(codeBefore);
-  if (before) return before[1];
-  if (keyword.test(subject)) {
-    const candidates = content.match(/(?:^|[^A-Z0-9])([0-9]{4,8})(?![A-Z0-9])/g) || [];
-    const candidate = candidates.map((x) => x.match(/[0-9]{4,8}/)?.[0]).find(Boolean);
+  const before = content.match(/(?:^|[^A-Z0-9])([A-Z0-9]{4,8})(?![A-Z0-9])[^.!?]{0,55}(?:verification|verify|security|otp|login|c[oó]digo|verifica[cç][aã]o|seguran[cç]a)/i);
+  if (before && !/^(?:code|codigo|código|your|the|is|for|here|login|verify|otp)$/i.test(before[1])) return before[1];
+  if (context.test(subject)) {
+    const list = candidates(content);
+    const candidate = list.find((item) => !/^20(?:19|20|21|22|23|24|25|26|27|28|29|30)$/.test(item));
     if (candidate) return candidate;
   }
   return null;
