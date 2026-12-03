@@ -1,4 +1,5 @@
 name: Deploy FrontMK Mail (production)
+# Production branch cutover trigger
 on:
   workflow_dispatch:
   push:
