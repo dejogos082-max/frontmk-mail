@@ -1,4 +1,4 @@
-import type {MailMessage,User} from '../types';
+import type {MailAttachment,MailMessage,User} from '../types';
 const h={'content-type':'application/json'};
 async function req<T>(url:string,init:RequestInit={}):Promise<T>{const r=await fetch(url,{...init,credentials:'same-origin',headers:{...h,...init.headers}});if(!r.ok){const d=await r.json().catch(()=>({error:'Falha'})) as {error?:string};throw new Error(d.error||'HTTP '+r.status);}return r.json() as Promise<T>;}
 export interface MailDomain{domain:string}
