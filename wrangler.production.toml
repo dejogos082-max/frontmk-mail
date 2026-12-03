@@ -1,0 +1,23 @@
+name = "frontmk-mail-web"
+main = "worker/index.ts"
+compatibility_date = "2026-12-03"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "frontmk-mail"
+database_id = "7fd41658-b94c-46ed-a2a9-e2dafec1d98a"
+migrations_dir = "./migrations/production"
+
+[[r2_buckets]]
+binding = "MAIL_BUCKET"
+bucket_name = "frontmk-mail-storage"
+
+[vars]
+APP_ORIGIN = "https://mail.frontmk.online"
+SESSION_COOKIE = "fm_session"
