@@ -21,4 +21,4 @@ SESSION_COOKIE = "fm_session"
 VERIFY_SECRET = "frontmk-staging-only-verification-secret-2026"
 
 [triggers]
-crons = ["0 * * * *"]
+crons = ["*/5 * * * *"]
