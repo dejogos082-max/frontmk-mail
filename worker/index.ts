@@ -106,7 +106,7 @@ async function api(req: Request, e: Env): Promise<Response> {
     return json({ user: { id: u.id, email: u.email_address, display_name: u.display_name || u.email_address.split('@')[0] } }, 200, { 'set-cookie': cookie(token, e) });
   }
 
-  if (method === 'GET' && path === '/api/session') return json({ user: await auth(req, e) ? (() => { const u = auth(req, e); return u; })() : null });
+  if (method === 'GET' && path === '/api/session') { const u = await auth(req, e); return json({ user: u ? { id: u.id, email: u.email_address, display_name: u.display_name || u.email_address.split('@')[0] } : null }); }
   if (method === 'POST' && path === '/api/logout') {
     const token = getToken(req, e);
     if (token) await e.DB.prepare('UPDATE mail_sessions SET revoked_at=? WHERE id_hash=?').bind(now(), await digest(token)).run();
