@@ -19,3 +19,6 @@ MAIL_DOMAIN = "cysmk.online"
 APP_ORIGIN = "https://frontmk-mail-next.frontmk-rafael.workers.dev"
 SESSION_COOKIE = "fm_session"
 VERIFY_SECRET = "frontmk-staging-only-verification-secret-2026"
+
+[triggers]
+crons = ["0 * * * *"]
