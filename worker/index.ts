@@ -164,7 +164,12 @@ async function api(req: Request, e: Env): Promise<Response> {
     return json({ message: { ...m, labels: JSON.parse(m.labels || '[]'), is_read: prefetch ? m.is_read : 1 }, body: m.body_text || m.preview || '', bodyHtml: m.body_html || '', attachments: attachments.results || [] });
   }
 
-  const markRead = path.match(/^\/api\/messages\/([\w-]+)\/read$/);\n  if (method === 'PATCH' && markRead) {\n    const r = await e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(markRead[1], user.id).run();\n    return r.meta.changes ? json({ ok: true }) : json({ error: 'Mensagem não encontrada' }, 404);\n  }\n  const star = path.match(/^\/api\/messages\/([\w-]+)\/star$/);
+  const markRead = path.match(/^\/api\/messages\/([\w-]+)\/read$/);
+  if (method === 'PATCH' && markRead) {
+    const r = await e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(markRead[1], user.id).run();
+    return r.meta.changes ? json({ ok: true }) : json({ error: 'Mensagem não encontrada' }, 404);
+  }
+  const star = path.match(/^\/api\/messages\/([\w-]+)\/star$/);
   if (method === 'PATCH' && star) {
     const d = await parse<{ starred: boolean }>(req);
     const r = await e.DB.prepare('UPDATE mail_messages SET is_starred=? WHERE id=? AND user_id=?').bind(d.starred ? 1 : 0, star[1], user.id).run();
