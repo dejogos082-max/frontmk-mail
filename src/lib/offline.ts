@@ -1,0 +1,5 @@
+import type {MailMessage} from '../types';
+const DB_NAME='frontmk-mail-local',STORE='message-metadata';
+function openDb(){return new Promise<IDBDatabase>((resolve,reject)=>{const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{if(!r.result.objectStoreNames.contains(STORE))r.result.createObjectStore(STORE,{keyPath:'id'});};r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
+export async function cacheMetadata(messages:MailMessage[]){try{const db=await openDb();const tx=db.transaction(STORE,'readwrite');for(const m of messages)tx.objectStore(STORE).put({...m,body:undefined});await new Promise<void>((resolve,reject)=>{tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});db.close();}catch{/* offline cache is best-effort */}}
+export async function readCachedMetadata(){try{const db=await openDb();const rows=await new Promise<MailMessage[]>((resolve,reject)=>{const r=db.transaction(STORE).objectStore(STORE).getAll();r.onsuccess=()=>resolve(r.result as MailMessage[]);r.onerror=()=>reject(r.error);});db.close();return rows;}catch{return [];}}
