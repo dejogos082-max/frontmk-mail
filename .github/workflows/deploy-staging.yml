@@ -43,3 +43,32 @@ jobs:
         run: |
           curl -fsS https://frontmk-mail-next.frontmk-rafael.workers.dev/api/health | grep -q '"ok":true'
           curl -fsS https://frontmk-mail-next.frontmk-rafael.workers.dev/api/domains | grep -q 'cysmk.online'
+      - name: Smoke test self-service registration
+        env:
+          BASE_URL: "https://frontmk-mail-next.frontmk-rafael.workers.dev"
+        run: |
+          node --input-type=module <<'NODE'
+          const runId = process.env.GITHUB_RUN_ID;
+          const password = crypto.randomUUID() + 'Aa9!';
+          const response = await fetch(process.env.BASE_URL + '/api/register', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              alias: 'ci-reg-' + runId,
+              domain: 'cysmk.online',
+              secondaryEmail: 'ci-reg-' + runId + '@example.net',
+              password
+            })
+          });
+          const data = await response.json();
+          if (!response.ok || !data.pending || !/^\d{8}$/.test(data.code || '') || data.verifyAddress !== 'verify@cysmk.online') {
+            throw new Error('Registration smoke test failed: HTTP ' + response.status + ', ' + (data.error || 'invalid response fields') + ', pending=' + data.pending + ', verifyAddress=' + data.verifyAddress);
+          }
+          console.log('Self-service registration endpoint passed.');
+          NODE
+      - name: Remove staging smoke-test account
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx wrangler d1 execute frontmk-mail-staging --remote --command "DELETE FROM mail_users WHERE email_address='ci-reg-$GITHUB_RUN_ID@cysmk.online'"
