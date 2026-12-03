@@ -23,3 +23,6 @@ bucket_name = "frontmk-mail-storage"
 [vars]
 APP_ORIGIN = "https://mail.frontmk.online"
 SESSION_COOKIE = "fm_session"
+
+[triggers]
+crons = ["0 * * * *"]
