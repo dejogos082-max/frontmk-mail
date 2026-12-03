@@ -538,10 +538,10 @@ export default function Login({ onLogin, onCancel, dark = true, onToggleTheme }:
                 <p className="auth-footnote">
                   Webmail próprio de recebimento. O envio de mensagens externas permanece desativado.
                 </p>
-                {onCancel && <button type="button" className="inline-retry-btn" onClick={onCancel}>Voltar para a conta ativa</button>}
               )}
             </form>
           )}
+          {onCancel && <button type="button" className="inline-retry-btn" onClick={onCancel}>Voltar para a conta ativa</button>}
         </section>
       </main>
     </div>
