@@ -9,12 +9,12 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "frontmk-mail-staging"
-database_id = "REPLACE_WITH_STAGING_D1_ID"
+database_id = "2848de8e-c0f9-48b9-945c-7942f72795b8"
 migrations_dir = "migrations"
 [[r2_buckets]]
 binding = "MAIL_BUCKET"
 bucket_name = "frontmk-mail-staging"
 [vars]
 MAIL_DOMAIN = "cysmk.online"
-APP_ORIGIN = "https://mail.frontmk.online"
+APP_ORIGIN = "https://frontmk-mail-next.frontmk-rafael.workers.dev"
 SESSION_COOKIE = "frontmk_session"
