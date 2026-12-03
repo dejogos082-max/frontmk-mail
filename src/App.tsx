@@ -181,7 +181,9 @@ function MailApp() {
       const key = user!.id + ':' + m.id;
       const cached = messageReadCache.get(key);
       if (cached) {
-        setSelected(cached);
+        const readState = { ...cached, message: { ...cached.message, is_read: 1 } };
+        setSelected(readState);
+        messageReadCache.set(key, readState);
         void api.markRead(m.id).catch(() => {});
       } else {
         const r = await api.read(m.id);
@@ -226,8 +228,19 @@ function MailApp() {
     }
   }
 
-  function addAccount() {
+  async function addAccount() {
     if (!user) return;
+    let slot = activeSlot;
+    if (!slot) {
+      try {
+        slot = (await api.accountSlot()).accountSlot;
+        setActiveSlot(slot);
+        setSavedAccounts(persistAccount({ email: user.email, displayName: user.display_name, slot }));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Não foi possível salvar a sessão da conta atual.');
+        return;
+      }
+    }
     setAccountToReturn(user);
     setAddingAccount(true);
     setSelected(null);
