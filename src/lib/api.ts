@@ -88,10 +88,16 @@ export interface VerifyResult {
 export const api = {
   session: () => req<{ user: User | null }>('/api/session'),
   login: (email: string, password: string) =>
-    req<{ user: User }>('/api/login', {
+    req<{ user: User; accountSlot: string }>('/api/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     }),
+  accountSlot: () =>
+    req<{ accountSlot: string }>('/api/account/slot', { method: 'POST', body: '{}' }),
+  switchAccount: (accountSlot: string) =>
+    req<{ user: User }>('/api/account/switch', { method: 'POST', body: JSON.stringify({ accountSlot }) }),
+  markRead: (id: string) =>
+    req<{ ok: boolean }>('/api/messages/' + encodeURIComponent(id) + '/read', { method: 'PATCH', body: '{}' }),
   logout: () =>
     req<{ ok: boolean }>('/api/logout', {
       method: 'POST',
@@ -120,9 +126,9 @@ export const api = {
     req<{ messages: MailMessage[] }>(
       '/api/messages?folder=' + encodeURIComponent(folder) + '&q=' + encodeURIComponent(q)
     ),
-  read: (id: string) =>
-    req<{ message: MailMessage; body: string; attachments: MailAttachment[] }>(
-      '/api/messages/' + encodeURIComponent(id)
+  read: (id: string, prefetch = false) =>
+    req<{ message: MailMessage; body: string; bodyHtml?: string | null; attachments: MailAttachment[] }>(
+      '/api/messages/' + encodeURIComponent(id) + (prefetch ? '?prefetch=1' : '')
     ),
   star: (id: string, starred: boolean) =>
     req<{ ok: boolean }>('/api/messages/' + encodeURIComponent(id) + '/star', {

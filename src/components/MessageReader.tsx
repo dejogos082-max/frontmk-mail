@@ -1,5 +1,7 @@
 import type { MailAttachment, MailMessage } from '../types';
 import AttachmentList from './AttachmentList';
+import EmailBody from './EmailBody';
+import VerificationCode from './VerificationCode';
 import {
   ArrowLeftIcon,
   CollapseIcon,
@@ -12,6 +14,7 @@ import {
 export interface SelectedMessageState {
   message: MailMessage;
   body: string;
+  bodyHtml?: string | null;
   attachments?: MailAttachment[];
 }
 
@@ -68,7 +71,7 @@ export default function MessageReader({
     );
   }
 
-  const { message, body, attachments } = selected;
+  const { message, body, bodyHtml, attachments } = selected;
   const senderName = message.from_name || message.from_email || 'Remetente';
   const subject = message.subject || '(sem assunto)';
 
@@ -159,7 +162,8 @@ export default function MessageReader({
             </div>
           </header>
 
-          <div className="message-body">{body || message.preview || '(mensagem sem texto)'}</div>
+          <VerificationCode subject={subject} text={body || message.preview || ''} html={bodyHtml} />
+          <EmailBody text={body || message.preview || ''} html={bodyHtml} />
 
           <AttachmentList attachments={attachments || []} />
         </div>

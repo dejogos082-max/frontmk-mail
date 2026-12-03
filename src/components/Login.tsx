@@ -20,11 +20,12 @@ type Mode = 'login' | 'register' | 'pending';
 
 interface LoginProps {
   onLogin: (email: string, password: string) => Promise<void>;
+  onCancel?: () => void;
   dark?: boolean;
   onToggleTheme?: () => void;
 }
 
-export default function Login({ onLogin, dark = true, onToggleTheme }: LoginProps) {
+export default function Login({ onLogin, onCancel, dark = true, onToggleTheme }: LoginProps) {
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -540,6 +541,7 @@ export default function Login({ onLogin, dark = true, onToggleTheme }: LoginProp
               )}
             </form>
           )}
+          {onCancel && <button type="button" className="inline-retry-btn" onClick={onCancel}>Voltar para a conta ativa</button>}
         </section>
       </main>
     </div>

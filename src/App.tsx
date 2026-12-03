@@ -8,6 +8,7 @@ import InboxList from './components/InboxList';
 import Compose from './components/Compose';
 import Login from './components/Login';
 import MessageReader, { type SelectedMessageState } from './components/MessageReader';
+import AccountSwitcher, { type SavedMailAccount } from './components/AccountSwitcher';
 import { AmbientCanvas, WebGLAccent } from './components/MailEffects';
 import './components/mail-nav';
 import { cacheMetadata, readCachedMetadata } from './lib/offline';
@@ -41,8 +42,32 @@ const folders: { id: Folder; label: string; icon: ReactNode }[] = [
   { id: 'trash', label: 'Lixeira', icon: <TrashIcon size={17} /> },
 ];
 
+const messageReadCache = new Map<string, SelectedMessageState>();
+const messagePrefetchPending = new Map<string, Promise<SelectedMessageState>>();
+const ACCOUNT_STORAGE_KEY = 'frontmk-mail-saved-accounts-v1';
+
+function loadSavedAccounts(): SavedMailAccount[] {
+  try {
+    const value = JSON.parse(localStorage.getItem(ACCOUNT_STORAGE_KEY) || '[]');
+    return Array.isArray(value) ? value.filter((x) => x && typeof x.email === 'string' && typeof x.slot === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistAccount(account: SavedMailAccount): SavedMailAccount[] {
+  const current = loadSavedAccounts().filter((x) => x.email.toLowerCase() !== account.email.toLowerCase());
+  const next = [account, ...current].slice(0, 8);
+  try { localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(next)); } catch {}
+  return next;
+}
+
 function MailApp() {
   const [user, setUser] = useState<User | null>(null);
+  const [activeSlot, setActiveSlot] = useState<string | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<SavedMailAccount[]>(() => loadSavedAccounts());
+  const [addingAccount, setAddingAccount] = useState(false);
+  const [accountToReturn, setAccountToReturn] = useState<User | null>(null);
   const [folder, setFolder] = useState<Folder>('inbox');
   const [messages, setMessages] = useState<MailMessage[]>([]);
   const [query, setQuery] = useState('');
@@ -72,10 +97,22 @@ function MailApp() {
   }, [user, folder, query]);
 
   useEffect(() => {
-    api
-      .session()
-      .then((r) => setUser(r.user))
-      .catch(() => setUser(null));
+    api.session().then((r) => {
+      if (!r.user) { setUser(null); return; }
+      setUser(r.user);
+      void (async () => {
+        let saved = loadSavedAccounts().find((x) => x.email.toLowerCase() === r.user!.email.toLowerCase());
+        let slot = saved?.slot || '';
+        if (!slot) {
+          try { slot = (await api.accountSlot()).accountSlot; } catch { slot = ''; }
+        }
+        if (slot) {
+          const account = { email: r.user!.email, displayName: r.user!.display_name, slot };
+          setActiveSlot(slot);
+          setSavedAccounts(persistAccount(account));
+        }
+      })();
+    }).catch(() => setUser(null));
   }, []);
 
   useEffect(() => {
@@ -122,13 +159,44 @@ function MailApp() {
 
   async function login(email: string, password: string) {
     const r = await api.login(email, password);
+    const account = { email: r.user.email, displayName: r.user.display_name, slot: r.accountSlot };
+    setActiveSlot(r.accountSlot);
+    setSavedAccounts(persistAccount(account));
     setUser(r.user);
+    setAddingAccount(false);
+    setAccountToReturn(null);
+  }
+
+  async function prefetch(m: MailMessage) {
+    if (!user) return;
+    const key = user.id + ':' + m.id;
+    if (messageReadCache.has(key)) return;
+    const existing = messagePrefetchPending.get(key);
+    if (existing) { await existing.catch(() => undefined); return; }
+    const task = api.read(m.id, true).then((r) => {
+      const state: SelectedMessageState = { message: r.message, body: r.body, bodyHtml: r.bodyHtml, attachments: r.attachments };
+      messageReadCache.set(key, state);
+      return state;
+    }).finally(() => messagePrefetchPending.delete(key));
+    messagePrefetchPending.set(key, task);
+    try { await task; } catch { /* prefetch is opportunistic; opening the message handles errors */ }
   }
 
   async function open(m: MailMessage) {
     try {
-      const r = await api.read(m.id);
-      setSelected(r);
+      const key = user!.id + ':' + m.id;
+      const cached = messageReadCache.get(key) || await messagePrefetchPending.get(key)?.catch(() => undefined);
+      if (cached) {
+        const readState = { ...cached, message: { ...cached.message, is_read: 1 } };
+        setSelected(readState);
+        messageReadCache.set(key, readState);
+        void api.markRead(m.id).catch(() => {});
+      } else {
+        const r = await api.read(m.id);
+        const state: SelectedMessageState = { message: r.message, body: r.body, bodyHtml: r.bodyHtml, attachments: r.attachments };
+        messageReadCache.set(key, state);
+        setSelected(state);
+      }
       setMessages((x) => x.map((v) => (v.id === m.id ? { ...v, is_read: 1 } : v)));
       setError('');
       requestAnimationFrame(() => {
@@ -146,6 +214,65 @@ function MailApp() {
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Não foi possível abrir a mensagem.');
+    }
+  }
+
+  async function switchAccount(account: SavedMailAccount) {
+    try {
+      const r = await api.switchAccount(account.slot);
+      setUser(r.user);
+      setActiveSlot(account.slot);
+      setSavedAccounts(persistAccount({ ...account, email: r.user.email, displayName: r.user.display_name }));
+      setSelected(null);
+      setReadingExpanded(false);
+      setMessages([]);
+      setFolder('inbox');
+      setQuery('');
+      setError('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível trocar de conta.');
+    }
+  }
+
+  async function addAccount() {
+    if (!user) return;
+    let slot = activeSlot;
+    if (!slot) {
+      try {
+        slot = (await api.accountSlot()).accountSlot;
+        setActiveSlot(slot);
+        setSavedAccounts(persistAccount({ email: user.email, displayName: user.display_name, slot }));
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Não foi possível salvar a sessão da conta atual.');
+        return;
+      }
+    }
+    setAccountToReturn(user);
+    setAddingAccount(true);
+    setSelected(null);
+    setUser(null);
+  }
+
+  function cancelAddAccount() {
+    if (accountToReturn) setUser(accountToReturn);
+    setAccountToReturn(null);
+    setAddingAccount(false);
+  }
+
+  async function logoutCurrentAccount() {
+    try {
+      await api.logout();
+      setSavedAccounts((current) => {
+        const next = current.filter((x) => x.slot !== activeSlot);
+        try { localStorage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(next)); } catch {}
+        return next;
+      });
+      setActiveSlot(null);
+      setUser(null);
+      setSelected(null);
+      setReadingExpanded(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível sair da conta.');
     }
   }
 
@@ -184,7 +311,7 @@ function MailApp() {
   const filtered = useWorkerSearch(messages, query);
 
   if (!user) {
-    return <Login onLogin={login} dark={dark} onToggleTheme={() => setDark((x) => !x)} />;
+    return <Login onLogin={login} onCancel={addingAccount ? cancelAddAccount : undefined} dark={dark} onToggleTheme={() => setDark((x) => !x)} />;
   }
 
   const title = folders.find((x) => x.id === folder)?.label || folder;
@@ -276,30 +403,13 @@ function MailApp() {
               {dark ? <SunIcon size={16} /> : <MoonIcon size={16} />}
               <span>{dark ? 'Tema claro' : 'Tema escuro'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() =>
-                api.logout().then(() => {
-                  setUser(null);
-                  setSelected(null);
-                  setReadingExpanded(false);
-                })
-              }
-            >
+            <button type="button" onClick={() => void logoutCurrentAccount()}>
               <LogoutIcon size={16} />
               <span>Sair</span>
             </button>
           </div>
 
-          <div className="account">
-            <span className="avatar mini" aria-hidden="true">
-              {user.display_name[0]?.toUpperCase() || 'U'}
-            </span>
-            <div className="account-info">
-              <strong>{user.display_name}</strong>
-              <small title={user.email}>{user.email}</small>
-            </div>
-          </div>
+          <AccountSwitcher user={user} accounts={savedAccounts} activeSlot={activeSlot} onSwitch={(account) => void switchAccount(account)} onAdd={addAccount} />
         </div>
       </aside>
 
@@ -421,6 +531,7 @@ function MailApp() {
                   messages={filtered}
                   selectedId={selected?.message.id ?? null}
                   onOpen={open}
+                  onPrefetch={prefetch}
                   onStar={star}
                 />
               ) : (

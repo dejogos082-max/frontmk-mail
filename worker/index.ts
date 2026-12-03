@@ -16,9 +16,16 @@ const emailNorm = (s: unknown) => String(s || '').trim().toLowerCase();
 const validEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
 const rand = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)));
-const json = (o: unknown, status = 200, extra: HeadersInit = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } });
+const json = (o: unknown, status = 200, extra: HeadersInit = {}) => {
+  const headers = new Headers({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  const source = new Headers(extra);
+  const cookies = (source as any).getSetCookie?.() as string[] | undefined;
+  if (cookies?.length) cookies.forEach((value) => headers.append('set-cookie', value));
+  else source.forEach((value, key) => key.toLowerCase() === 'set-cookie' ? headers.append(key, value) : headers.set(key, value));
+  return new Response(JSON.stringify(o), { status, headers });
+};
 const cookieName = (e: Env) => e.SESSION_COOKIE || 'fm_session';
-const cookie = (token: string, e: Env, age = 2592000) => cookieName(e) + '=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + age;
+const cookie = (token: string, e: Env, age = 2592000, name = cookieName(e)) => name + '=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + age;
 async function digest(s: string) { return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
 async function hmac(s: string, e: Env) {
   if (!e.VERIFY_SECRET) throw new Error('VERIFY_SECRET não configurado');
@@ -30,10 +37,11 @@ async function passwordHash(password: string, salt: string) {
   return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: enc.encode(salt), iterations: 60000, hash: 'SHA-256' }, key, 256));
 }
 async function parse<T>(req: Request): Promise<T> { try { return await req.json() as T; } catch { return {} as T; } }
-function getToken(req: Request, e: Env) {
-  const name = cookieName(e) + '=';
-  return (req.headers.get('cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith(name))?.slice(name.length) || '';
+function getCookie(req: Request, name: string) {
+  const prefix = name + '=';
+  return (req.headers.get('cookie') || '').split(';').map(x => x.trim()).find(x => x.startsWith(prefix))?.slice(prefix.length) || '';
 }
+function getToken(req: Request, e: Env) { return getCookie(req, cookieName(e)); }
 function sameOrigin(req: Request, e: Env) {
   const origin = req.headers.get('origin');
   return !origin || origin === e.APP_ORIGIN || origin === new URL(req.url).origin;
@@ -101,11 +109,23 @@ async function api(req: Request, e: Env): Promise<Response> {
     const u = await e.DB.prepare('SELECT id,email_address,display_name,password_hash,password_salt,status FROM mail_users WHERE email_address=?').bind(email).first<any>();
     if (!u || !constantEqual(await passwordHash(password, u.password_salt), u.password_hash)) return json({ error: 'E-mail ou senha incorretos.' }, 401);
     if (u.status !== 'active') return json({ error: 'Sua conta ainda não foi verificada. Envie a mensagem de confirmação do e-mail secundário.' }, 403);
-    const token = rand(32), hash = await digest(token);
+    const token = rand(32), hash = await digest(token), accountSlot = rand(8);
     await e.DB.prepare('INSERT INTO mail_sessions(id_hash,user_id,created_at,expires_at,revoked_at) VALUES(?,?,?,?,NULL)').bind(hash, u.id, now(), now() + 2592000).run();
-    return json({ user: { id: u.id, email: u.email_address, display_name: u.display_name || u.email_address.split('@')[0] } }, 200, { 'set-cookie': cookie(token, e) });
+    const headers = new Headers();
+    headers.append('set-cookie', cookie(token, e));
+    headers.append('set-cookie', cookie(token, e, 2592000, 'fm_account_' + accountSlot));
+    return json({ user: { id: u.id, email: u.email_address, display_name: u.display_name || u.email_address.split('@')[0] }, accountSlot }, 200, headers);
   }
 
+  if (method === 'POST' && path === '/api/account/switch') {
+    const d = await parse<{ accountSlot: string }>(req), slot = String(d.accountSlot || '');
+    if (!/^[a-f0-9]{16}$/.test(slot)) return json({ error: 'Conta salva inválida' }, 400);
+    const token = getCookie(req, 'fm_account_' + slot);
+    if (!token) return json({ error: 'Sessão salva indisponível. Entre novamente nessa conta.' }, 401);
+    const u = await e.DB.prepare('SELECT u.id,u.email_address,u.display_name FROM mail_sessions s JOIN mail_users u ON u.id=s.user_id WHERE s.id_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.status=\'active\'').bind(await digest(token), now()).first<any>();
+    if (!u) return json({ error: 'Sessão salva expirada. Entre novamente nessa conta.' }, 401);
+    return json({ user: { id: u.id, email: u.email_address, display_name: u.display_name || u.email_address.split('@')[0] } }, 200, { 'set-cookie': cookie(token, e) });
+  }
   if (method === 'GET' && path === '/api/session') { const u = await auth(req, e); return json({ user: u ? { id: u.id, email: u.email_address, display_name: u.display_name || u.email_address.split('@')[0] } : null }); }
   if (method === 'POST' && path === '/api/logout') {
     const token = getToken(req, e);
@@ -115,6 +135,10 @@ async function api(req: Request, e: Env): Promise<Response> {
 
   const user = await auth(req, e);
   if (!user) return json({ error: 'Sessão expirada. Entre novamente.' }, 401);
+  if (method === 'POST' && path === '/api/account/slot') {
+    const token = getToken(req, e), accountSlot = rand(8);
+    return json({ accountSlot }, 200, { 'set-cookie': cookie(token, e, 2592000, 'fm_account_' + accountSlot) });
+  }
 
   if (method === 'GET' && path === '/api/messages') {
     const folder = url.searchParams.get('folder') || 'inbox', q = (url.searchParams.get('q') || '').slice(0, 180);
@@ -136,15 +160,22 @@ async function api(req: Request, e: Env): Promise<Response> {
 
   const read = path.match(/^\/api\/messages\/([\w-]+)$/);
   if (method === 'GET' && read) {
-    const m = await e.DB.prepare('SELECT id,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,mailbox,body_text FROM mail_messages WHERE id=? AND user_id=?').bind(read[1], user.id).first<any>();
+    const m = await e.DB.prepare('SELECT id,from_name,from_email,to_email,subject,preview,received_at,is_read,is_starred,labels,mailbox,body_text,body_html FROM mail_messages WHERE id=? AND user_id=?').bind(read[1], user.id).first<any>();
     if (!m) return json({ error: 'Mensagem não encontrada' }, 404);
+    const prefetch = url.searchParams.get('prefetch') === '1';
+    const attachmentsQuery = e.DB.prepare('SELECT id,filename,mime_type,size_bytes,expires_at FROM mail_attachments WHERE message_id=? AND user_id=? ORDER BY filename').bind(m.id, user.id).all();
     const [, attachments] = await Promise.all([
-      e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(m.id, user.id).run(),
-      e.DB.prepare('SELECT id,filename,mime_type,size_bytes,expires_at FROM mail_attachments WHERE message_id=? AND user_id=? ORDER BY filename').bind(m.id, user.id).all()
+      prefetch ? Promise.resolve(null) : e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(m.id, user.id).run(),
+      attachmentsQuery
     ]);
-    return json({ message: { ...m, labels: JSON.parse(m.labels || '[]'), is_read: 1 }, body: m.body_text || m.preview || '', attachments: attachments.results || [] });
+    return json({ message: { ...m, labels: JSON.parse(m.labels || '[]'), is_read: prefetch ? m.is_read : 1 }, body: m.body_text || m.preview || '', bodyHtml: m.body_html || '', attachments: attachments.results || [] });
   }
 
+  const markRead = path.match(/^\/api\/messages\/([\w-]+)\/read$/);
+  if (method === 'PATCH' && markRead) {
+    const r = await e.DB.prepare('UPDATE mail_messages SET is_read=1 WHERE id=? AND user_id=?').bind(markRead[1], user.id).run();
+    return r.meta.changes ? json({ ok: true }) : json({ error: 'Mensagem não encontrada' }, 404);
+  }
   const star = path.match(/^\/api\/messages\/([\w-]+)\/star$/);
   if (method === 'PATCH' && star) {
     const d = await parse<{ starred: boolean }>(req);
