@@ -16,7 +16,14 @@ const emailNorm = (s: unknown) => String(s || '').trim().toLowerCase();
 const validEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 const hex = (b: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, '0')).join('');
 const rand = (n: number) => hex(crypto.getRandomValues(new Uint8Array(n)));
-const json = (o: unknown, status = 200, extra: HeadersInit = {}) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...extra } });
+const json = (o: unknown, status = 200, extra: HeadersInit = {}) => {
+  const headers = new Headers({ 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  const source = new Headers(extra);
+  const cookies = (source as any).getSetCookie?.() as string[] | undefined;
+  if (cookies?.length) cookies.forEach((value) => headers.append('set-cookie', value));
+  else source.forEach((value, key) => key.toLowerCase() === 'set-cookie' ? headers.append(key, value) : headers.set(key, value));
+  return new Response(JSON.stringify(o), { status, headers });
+};
 const cookieName = (e: Env) => e.SESSION_COOKIE || 'fm_session';
 const cookie = (token: string, e: Env, age = 2592000, name = cookieName(e)) => name + '=' + token + '; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=' + age;
 async function digest(s: string) { return hex(await crypto.subtle.digest('SHA-256', enc.encode(s))); }
