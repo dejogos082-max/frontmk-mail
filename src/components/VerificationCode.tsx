@@ -39,16 +39,17 @@ interface VerificationCodeProps {
 export default function VerificationCode({ subject, text, html }: VerificationCodeProps) {
   const [copied, setCopied] = useState(false);
   const value = useMemo(() => findCode(subject, text, html), [subject, text, html]);
-  if (!value) return null;
+  const code = value;
+  if (!code) return null;
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(value);
+      await navigator.clipboard.writeText(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
       const input = document.createElement('textarea');
-      input.value = value;
+      input.value = code;
       input.style.position = 'fixed';
       input.style.opacity = '0';
       document.body.appendChild(input);
@@ -63,7 +64,7 @@ export default function VerificationCode({ subject, text, html }: VerificationCo
   return (
     <div className="verification-code-card" aria-label="Código de verificação detectado">
       <span className="verification-code-label">Código de verificação</span>
-      <strong className="verification-code-value">{value}</strong>
+      <strong className="verification-code-value">{code}</strong>
       <button type="button" className="verification-code-copy" onClick={() => void copy()}>
         {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
         <span>{copied ? 'Copiado' : 'Copiar código'}</span>
