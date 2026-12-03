@@ -12,7 +12,7 @@ function findCode(subject: string, text: string, html?: string | null): string |
   const numeric = /(?:^|[^A-Z0-9])(\d{4,8})(?![A-Z0-9])/i;
   const candidates = (segment: string) => (segment.match(/(?:^|[^A-Z0-9])([A-Z0-9]{4,8})(?![A-Z0-9])/gi) || [])
     .map((item) => item.match(/[A-Z0-9]{4,8}/i)?.[0] || '')
-    .filter((item) => /\\d/.test(item) && !/^(?:code|codigo|código|your|the|is|for|here|login|verify|otp|test|http)$/i.test(item));
+    .filter((item) => /\d/.test(item) && !/^(?:code|codigo|código|your|the|is|for|here|login|verify|otp|test|http)$/i.test(item));
   const after = content.match(/(?:verification|verify|security|one[ -]?time|otp|authentication|login|sign[ -]?in|access|c[oó]digo|verifica[cç][aã]o|seguran[cç]a|acesso)[^.!?]{0,85}/i);
   if (after) {
     const digits = after[0].match(numeric);
