@@ -15,6 +15,7 @@ on:
       - "wrangler.toml"
       - "tsconfig*.json"
       - "index.html"
+      - ".github/workflows/deploy-staging.yml"
 jobs:
   deploy:
     runs-on: ubuntu-latest
